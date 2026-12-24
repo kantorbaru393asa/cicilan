@@ -1,0 +1,18 @@
+create table if not exists public.cicilan (
+  id uuid primary key default gen_random_uuid(),
+  nama text not null,
+  target numeric not null check (target > 0),
+  satuan text not null,
+  progres numeric not null default 0 check (progres >= 0),
+  diperbarui_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+alter table public.cicilan enable row level security;
+
+drop policy if exists "akses cicilan" on public.cicilan;
+create policy "akses cicilan" on public.cicilan
+  for all to anon using (true) with check (true);
+
+grant usage on schema public to anon;
+grant select, insert, update, delete on public.cicilan to anon;

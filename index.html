@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>cicilan</title>
+<meta name="theme-color" content="#ff7a00">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+:root{--o:#ff7a00;--bg:#fff8f1;--card:#fff;--ink:#2b1a0c;--mute:#806a57;--line:#f3dcc4;--ok:#178a46}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#1b130c;--card:#271c12;--ink:#fbeee0;--mute:#bda48d;--line:#463220;--ok:#4cc77c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+header{background:var(--o);color:#2b1400;padding:calc(env(safe-area-inset-top) + 14px) 16px 14px}
+.wrap{max-width:720px;margin:auto}
+header .wrap{display:flex;justify-content:space-between;align-items:center}
+h1{margin:0;font-size:2rem;letter-spacing:-.03em}
+main{padding:16px 16px calc(env(safe-area-inset-bottom) + 32px)}
+button,input{font:inherit;border-radius:10px;border:1px solid var(--line);padding:9px 12px;background:var(--card);color:var(--ink);min-width:0}
+button{cursor:pointer;font-weight:600}
+button:focus-visible,input:focus-visible{outline:3px solid var(--o);outline-offset:2px}
+.main{background:var(--o);border-color:var(--o);color:#2b1400}
+#mode{background:#fff;color:#2b1400;border:0}
+.item{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.top,.info,.row{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.name{font-weight:700;font-size:1.1rem;overflow-wrap:anywhere}
+.lunas{color:var(--ok);font-weight:700}
+.bar{height:12px;background:var(--line);border-radius:9px;margin:10px 0 8px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--o)}
+.done i{background:var(--ok)}
+.time{margin-left:auto;color:var(--mute);font-size:.85rem}
+.row{justify-content:flex-start;margin-top:12px}
+.row input{width:100px}
+.del{margin-left:auto;color:#d4361c}
+form{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
+form input:first-child,form button{grid-column:1/-1}
+[hidden]{display:none!important}
+#msg{color:var(--mute);text-align:center;margin:8px 0}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>cicilan</h1><button id="mode">Mode edit</button></div></header>
+<main class="wrap">
+<form id="add" hidden>
+<input id="n" placeholder="Nama cicilan, mis. Cicilan mobil" required maxlength="80">
+<input id="t" type="number" min="0.01" step="any" placeholder="Target, mis. 36" required>
+<input id="u" placeholder="Satuan, mis. bulan" required maxlength="20">
+<button class="main">Tambah cicilan</button>
+</form>
+<p id="msg">Memuat…</p>
+<div id="list"></div>
+</main>
+<script>
+// ===== ISI DUA BARIS INI =====
+const SUPABASE_URL = "https://GANTI.supabase.co";
+const SUPABASE_KEY = "GANTI_DENGAN_ANON_ATAU_PUBLISHABLE_KEY";
+// =============================
+const $ = id => document.getElementById(id);
+let data = [], edit = false;
+
+async function api(query, method = "GET", body) {
+  const r = await fetch(SUPABASE_URL.replace(/\/+$/, "") + "/rest/v1/cicilan" + query, {
+    method, cache: "no-store",
+    headers: { apikey: SUPABASE_KEY, "Content-Type": "application/json", Prefer: "return=minimal" },
+    body: body && JSON.stringify(body)
+  });
+  if (!r.ok) throw new Error(r.status + " " + await r.text());
+  return method === "GET" ? r.json() : null;
+}
+function say(text) { $("msg").textContent = text; $("msg").hidden = !text; }
+async function load() {
+  if (SUPABASE_URL.includes("GANTI")) return say("Isi SUPABASE_URL dan SUPABASE_KEY di file index.html.");
+  try {
+    data = await api("?select=*&order=created_at");
+    render();
+    say(data.length ? "" : "Belum ada cicilan. Tekan Mode edit untuk menambah.");
+  } catch (e) { say("Gagal memuat. Periksa internet dan pengaturan Supabase. (" + e.message + ")"); }
+}
+async function change(fn) {
+  try { await fn(); await load(); return true; }
+  catch (e) { alert("Gagal menyimpan: " + e.message); return false; }
+}
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const num = v => Number(v).toLocaleString("id-ID");
+const when = s => s ? new Date(s).toLocaleString("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Belum ada progres";
+
+function render() {
+  $("list").replaceChildren(...data.map(c => {
+    const done = +c.progres >= +c.target;
+    const pct = done ? 100 : Math.floor(c.progres / c.target * 100);
+    const box = el("section", "item" + (done ? " done" : ""));
+    const top = el("div", "top");
+    top.append(el("span", "name", c.nama), el("span", done ? "lunas" : "", done ? "✓ Lunas" : pct + "%"));
+    const bar = el("div", "bar"), fill = el("i"); fill.style.width = pct + "%"; bar.append(fill);
+    const info = el("div", "info");
+    info.append(el("span", "", `${num(c.progres)} dari ${num(c.target)} ${c.satuan}`), el("span", "time", when(c.diperbarui_at)));
+    box.append(top, bar, info);
+    if (edit) {
+      const row = el("div", "row"), input = el("input"), save = el("button", "main", "Simpan progres");
+      Object.assign(input, { type: "number", min: 0, step: "any", value: c.progres });
+      input.setAttribute("aria-label", "Progres " + c.nama);
+      save.onclick = () => {
+        const v = Number(input.value);
+        if (input.value === "" || v < 0) return alert("Isi angka progres (0 atau lebih).");
+        if (v === Number(c.progres)) return;
+        change(() => api("?id=eq." + c.id, "PATCH", { progres: v, diperbarui_at: new Date().toISOString() }));
+      };
+      row.append(input, save);
+      if (done) {
+        const del = el("button", "del", "Hapus");
+        del.onclick = () => confirm(`Hapus "${c.nama}" yang sudah lunas?`) && change(() => api("?id=eq." + c.id, "DELETE"));
+        row.append(del);
+      }
+      box.append(row);
+    }
+    return box;
+  }));
+}
+$("mode").onclick = () => {
+  edit = !edit;
+  $("mode").textContent = edit ? "Mode baca" : "Mode edit";
+  $("add").hidden = !edit;
+  render();
+};
+$("add").onsubmit = async e => {
+  e.preventDefault();
+  const nama = $("n").value.trim(), target = Number($("t").value), satuan = $("u").value.trim();
+  if (!nama || !satuan || !(target > 0)) return;
+  if (await change(() => api("", "POST", { nama, target, satuan }))) e.target.reset();
+};
+// muat ulang saat aplikasi dibuka kembali, agar PC dan ponsel selaras
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !edit) load(); });
+load();
+</script>
+</body>
+</html>
