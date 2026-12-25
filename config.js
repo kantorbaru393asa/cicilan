@@ -1,0 +1,2 @@
+const SUPABASE_URL = "https://GANTI.supabase.co";
+const SUPABASE_KEY = "GANTI_DENGAN_ANON_ATAU_PUBLISHABLE_KEY";

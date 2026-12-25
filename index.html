@@ -30,7 +30,11 @@ dialog{padding:10px;border:0;border-radius:14px;background:var(--card);color:var
 dialog img{display:block;max-width:100%;max-height:75vh;margin-bottom:8px}
 button:focus-visible,input:focus-visible{outline:3px solid var(--o);outline-offset:2px}
 .main{background:var(--o);border-color:var(--o);color:#2b1400}
-#mode{background:#fff;color:#2b1400;border:0}
+header .wrap{gap:8px;flex-wrap:wrap}
+.late{border:2px solid var(--o);background:color-mix(in srgb,var(--o) 14%,var(--card))}
+.gap{margin:8px 0;font-weight:700}
+.row label{font-size:.9rem}
+#mode,#page{background:#fff;color:#2b1400;border:0}
 .item{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
 .top,.info,.row{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap}
 .name{font-weight:700;font-size:1.1rem;overflow-wrap:anywhere}
@@ -50,12 +54,13 @@ form textarea{margin:0}
 </style>
 </head>
 <body>
-<header><div class="wrap"><h1>cicilan</h1><button id="mode">Mode edit</button></div></header>
+<header><div class="wrap"><h1 id="title">cicilan</h1><div><button id="page">Rutin →</button> <button id="mode">Mode edit</button></div></div></header>
 <main class="wrap">
 <form id="add" hidden>
 <input id="n" placeholder="Nama cicilan, mis. Cicilan mobil" required maxlength="80">
 <input id="t" type="number" min="0.01" step="any" placeholder="Target, mis. 36" required>
-<input id="u" placeholder="Satuan, mis. bulan" required maxlength="20">
+<input id="j" type="number" min="1" step="1" placeholder="Ingatkan setelah … hari" hidden>
+<input id="u" placeholder="Satuan, mis. bulan atau kali" required maxlength="20">
 <textarea id="k" rows="2" maxlength="500" placeholder="Keterangan, mis. dibayar via loket di Cibubur"></textarea>
 <label class="cam"><span id="fl">📷 Ambil foto</span><input id="f" type="file" accept="image/*" capture="environment"></label>
 <button class="main">Tambah cicilan</button>
@@ -64,13 +69,16 @@ form textarea{margin:0}
 <div id="list"></div>
 <dialog id="dlg"><img id="img" alt="Foto bukti"><button onclick="dlg.close()">Tutup</button></dialog>
 </main>
+<script src="config.js"></script>
 <script>
-// ===== ISI DUA BARIS INI =====
-const SUPABASE_URL = "https://osnhwcsuhdcpwnasgcwm.supabase.co";
-const SUPABASE_KEY = "sb_publishable_M_ZwgCKOAUJs_QFEQ2LqFQ_pI6ABZRC";
-// =============================
 const $ = id => document.getElementById(id);
-let data = [], edit = false;
+let data = [], edit = false, rutin = location.hash === "#rutin";
+const items = () => data.filter(c => (c.jenis === "rutin") === rutin);
+const empty = () => say(items().length ? "" : `Belum ada ${rutin ? "kegiatan rutin" : "cicilan"}. Tekan Mode edit untuk menambah.`);
+const days = c => {
+  const d = new Date(c.diperbarui_at || c.created_at), n = new Date();
+  return Math.round((n.setHours(0, 0, 0, 0) - d.setHours(0, 0, 0, 0)) / 864e5);
+};
 
 async function api(query, method = "GET", body) {
   const r = await fetch(SUPABASE_URL.replace(/\/+$/, "") + "/rest/v1/cicilan" + query, {
@@ -83,11 +91,11 @@ async function api(query, method = "GET", body) {
 }
 function say(text) { $("msg").textContent = text; $("msg").hidden = !text; }
 async function load() {
-  if (SUPABASE_URL.includes("GANTI")) return say("Isi SUPABASE_URL dan SUPABASE_KEY di file index.html.");
+  if (typeof SUPABASE_URL === "undefined" || SUPABASE_URL.includes("GANTI")) return say("Isi SUPABASE_URL dan SUPABASE_KEY di file config.js.");
   try {
-    data = await api("?select=id,nama,target,satuan,progres,diperbarui_at,keterangan,ada_foto&order=created_at");
+    data = await api("?select=id,nama,target,satuan,progres,diperbarui_at,keterangan,ada_foto,jenis,jeda_hari,created_at&order=created_at");
     render();
-    say(data.length ? "" : "Belum ada cicilan. Tekan Mode edit untuk menambah.");
+    empty();
   } catch (e) { say("Gagal memuat. Periksa internet dan pengaturan Supabase. (" + e.message + ")"); }
 }
 async function change(fn) {
@@ -116,16 +124,21 @@ async function show(id) {
   } catch (e) { alert("Gagal membuka foto: " + e.message); }
 }
 function render() {
-  $("list").replaceChildren(...data.map(c => {
-    const done = +c.progres >= +c.target;
-    const pct = done ? 100 : Math.floor(c.progres / c.target * 100);
-    const box = el("section", "item" + (done ? " done" : ""));
+  $("list").replaceChildren(...items().map(c => {
+    const done = !rutin && +c.progres >= +c.target;
+    const pct = rutin ? 0 : done ? 100 : Math.floor(c.progres / c.target * 100);
+    const gap = days(c), late = rutin && c.jeda_hari && gap >= c.jeda_hari;
+    const box = el("section", "item" + (done ? " done" : "") + (late ? " late" : ""));
     const top = el("div", "top");
-    top.append(el("span", "name", c.nama), el("span", done ? "lunas" : "", done ? "✓ Lunas" : pct + "%"));
+    top.append(el("span", "name", c.nama));
+    if (!rutin) top.append(el("span", done ? "lunas" : "", done ? "✓ Lunas" : pct + "%"));
     const bar = el("div", "bar"), fill = el("i"); fill.style.width = pct + "%"; bar.append(fill);
     const info = el("div", "info");
-    info.append(el("span", "", `${num(c.progres)} dari ${num(c.target)} ${c.satuan}`), el("span", "time", when(c.diperbarui_at)));
-    box.append(top, bar, info);
+    info.append(el("span", "", rutin ? `${num(c.progres)} ${c.satuan}` : `${num(c.progres)} dari ${num(c.target)} ${c.satuan}`), el("span", "time", when(c.diperbarui_at)));
+    const ago = gap <= 0 ? "hari ini" : gap + " hari lalu";
+    const text = !c.diperbarui_at ? `Belum pernah diisi (dibuat ${ago})` : "Terakhir " + ago;
+    if (rutin) box.append(top, el("div", "gap", (late ? "⏰ " : "") + text), info);
+    else box.append(top, bar, info);
     if (!edit && c.keterangan) box.append(el("p", "note", c.keterangan));
     if (c.ada_foto) {
       const see = el("button", "view", "Lihat foto");
@@ -157,9 +170,24 @@ function render() {
       file.onchange = store;
       box.append(note);
       row.append(input, save, cam);
-      if (done) {
+      if (rutin) {
+        const lab = el("label", "", "Ingatkan setelah (hari) "), j = el("input");
+        Object.assign(j, { type: "number", min: 1, step: 1, value: c.jeda_hari || "" });
+        j.onchange = () => {
+          const v = Number(j.value);
+          if (!Number.isInteger(v) || v < 1) return alert("Isi jumlah hari, minimal 1.");
+          change(() => api("?id=eq." + c.id, "PATCH", { jeda_hari: v }));
+        };
+        lab.append(j);
+        const set = el("div", "row"); set.append(lab); box.append(set);
+      } else {
+        const move = el("button", "", "Pindah ke rutin");
+        move.onclick = () => confirm(`Pindahkan "${c.nama}" ke halaman rutin?`) && change(() => api("?id=eq." + c.id, "PATCH", { jenis: "rutin", target: null, jeda_hari: 7 }));
+        row.append(move);
+      }
+      if (done || rutin) {
         const del = el("button", "del", "Hapus");
-        del.onclick = () => confirm(`Hapus "${c.nama}" yang sudah lunas?`) && change(() => api("?id=eq." + c.id, "DELETE"));
+        del.onclick = () => confirm(`Hapus "${c.nama}"?`) && change(() => api("?id=eq." + c.id, "DELETE"));
         row.append(del);
       }
       box.append(row);
@@ -167,6 +195,18 @@ function render() {
     return box;
   }));
 }
+function page() {
+  $("title").textContent = document.title = rutin ? "rutin" : "cicilan";
+  $("page").textContent = rutin ? "← Cicilan" : "Rutin →";
+  $("t").hidden = rutin; $("t").required = !rutin;
+  $("j").hidden = !rutin; $("j").required = rutin;
+  $("n").placeholder = rutin ? "Nama kegiatan, mis. Sedekah harian" : "Nama cicilan, mis. Cicilan mobil";
+  $("add").querySelector("button.main").textContent = rutin ? "Tambah rutin" : "Tambah cicilan";
+  $("add").reset(); $("fl").textContent = "📷 Ambil foto";
+  render();
+}
+$("page").onclick = () => { location.hash = rutin ? "" : "rutin"; };
+window.onhashchange = () => { rutin = location.hash === "#rutin"; page(); empty(); };
 $("mode").onclick = () => {
   edit = !edit;
   $("mode").textContent = edit ? "Mode baca" : "Mode edit";
@@ -176,8 +216,9 @@ $("mode").onclick = () => {
 $("add").onsubmit = async e => {
   e.preventDefault();
   const nama = $("n").value.trim(), target = Number($("t").value), satuan = $("u").value.trim();
-  if (!nama || !satuan || !(target > 0)) return;
-  const body = { nama, target, satuan, keterangan: $("k").value.trim() };
+  if (!nama || !satuan || !(rutin || target > 0)) return;
+  const body = { nama, satuan, keterangan: $("k").value.trim(), jenis: rutin ? "rutin" : "cicilan",
+    target: rutin ? null : target, jeda_hari: rutin ? Number($("j").value) : null };
   try { if ($("f").files[0]) body.foto = await shrink($("f").files[0]); }
   catch { return alert("Foto tidak bisa dibaca."); }
   if (await change(() => api("", "POST", body))) { e.target.reset(); $("fl").textContent = "📷 Ambil foto"; }
@@ -185,6 +226,7 @@ $("add").onsubmit = async e => {
 $("f").onchange = () => $("fl").textContent = $("f").files[0] ? "✓ Foto siap" : "📷 Ambil foto";
 // muat ulang saat aplikasi dibuka kembali, agar PC dan ponsel selaras
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !edit) load(); });
+page();
 load();
 </script>
 </body>
